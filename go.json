@@ -1,1 +1,1 @@
-{"kit":"agent","tag":"agent-1","targets":["mac-arm64","mac-x64","linux-x64"]}
+{"kit":"agentcheck","tag":"check-1","targets":["mac-x64"]}
