@@ -15,7 +15,7 @@ jobs:
   build:
     needs: plan
     strategy: { fail-fast: false, matrix: { target: '${{ fromJSON(needs.plan.outputs.targets) }}' } }
-    runs-on: ${{ matrix.target == 'mac-arm64' && 'macos-15' || matrix.target == 'mac-x64' && 'macos-15-intel' || 'ubuntu-22.04' }}
+    runs-on: ${{ matrix.target == 'mac-arm64' && 'macos-15' || matrix.target == 'mac-x64' && 'macos-15-intel' || needs.plan.outputs.kit == 'ocean' && 'ubuntu-24.04' || 'ubuntu-22.04' }}
     timeout-minutes: 170
     defaults: { run: { shell: bash } }
     env: { KIT: '${{ needs.plan.outputs.kit }}', TARGET: '${{ matrix.target }}', GH_TOKEN: '${{ github.token }}' }
