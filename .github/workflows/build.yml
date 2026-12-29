@@ -1,0 +1,41 @@
+name: build
+on:
+  workflow_dispatch:
+    inputs:
+      kit: { type: choice, options: [code, agent], default: code }
+      targets: { description: 'JSON list', default: '["mac-arm64","mac-x64","linux-x64"]' }
+permissions: { contents: write }
+jobs:
+  build:
+    strategy: { fail-fast: false, matrix: { target: '${{ fromJSON(inputs.targets) }}' } }
+    runs-on: ${{ matrix.target == 'mac-arm64' && 'macos-15' || matrix.target == 'mac-x64' && 'macos-15-intel' || 'ubuntu-22.04' }}
+    timeout-minutes: 150
+    defaults: { run: { shell: bash } }
+    env: { KIT: '${{ inputs.kit }}', TARGET: '${{ matrix.target }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ inputs.kit == 'code' && '22.24.0' || '24.24.0' }}" }
+      - name: Unlock
+        env: { LOCK: '${{ secrets.LOCK }}' }
+        run: |
+          set -euo pipefail
+          (cd in && grep " $KIT\." SHA256SUMS | shasum -a 256 -c -)
+          mkdir -p "$RUNNER_TEMP/k" "$RUNNER_TEMP/out"
+          cat in/$KIT.*.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass env:LOCK | tar -xzf - -C "$RUNNER_TEMP/k"
+          rm -rf in
+      - name: Build and test
+        run: |
+          export OUT="$RUNNER_TEMP/out" PUBLIC="$RUNNER_TEMP/public.txt" CSC_IDENTITY_AUTO_DISCOVERY=false; : > "$PUBLIC"
+          case "$TARGET" in mac-*) os=darwin;; *) os=linux;; esac
+          code=0; bash "$RUNNER_TEMP/k/run.sh" $os "${TARGET##*-}" > "$OUT/log.txt" 2>&1 || code=$?
+          cat "$PUBLIC"; echo "result $code"; exit $code
+      - name: Lock and keep
+        if: always()
+        env: { LOCK: '${{ secrets.LOCK }}', GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -euo pipefail
+          tag="$KIT-${{ github.run_number }}"; cd "$RUNNER_TEMP"; ls -la out | awk '{print $5}'
+          for f in out/*; do n="$TARGET-$(basename "$f").enc"; openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt -pass env:LOCK -in "$f" -out "$n"; rm "$f"
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --title "$tag" --notes "locked" 2>/dev/null || true
+            split -b 1900m "$n" "$n."; rm "$n"; gh release upload "$tag" "$n".* -R "$GITHUB_REPOSITORY" --clobber; rm -f "$n".*; done
